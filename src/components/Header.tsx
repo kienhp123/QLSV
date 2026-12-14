@@ -1,5 +1,6 @@
 import React from 'react';
-import { Plus, Database, Users, BarChart3, CalendarDays } from 'lucide-react';
+import { Plus, Database, Users, BarChart3, CalendarDays, Cloud, CloudCheck, LogIn, LogOut } from 'lucide-react';
+import { User } from '../firebase/config';
 
 interface Props {
   currentTab: 'events' | 'statistics';
@@ -8,6 +9,9 @@ interface Props {
   onOpenDirectory: () => void;
   onOpenDataModal: () => void;
   studentCount: number;
+  currentUser: User | null;
+  onLogin: () => void;
+  onLogout: () => void;
 }
 
 export const Header: React.FC<Props> = ({
@@ -17,6 +21,9 @@ export const Header: React.FC<Props> = ({
   onOpenDirectory,
   onOpenDataModal,
   studentCount,
+  currentUser,
+  onLogin,
+  onLogout,
 }) => {
   return (
     <header className="bg-white border-b border-slate-200 sticky top-0 z-40">
@@ -74,8 +81,34 @@ export const Header: React.FC<Props> = ({
           </button>
         </nav>
 
-        {/* Zone 3: 1 primary action */}
+        {/* Zone 3: Cloud Sync status + 1 primary action */}
         <div className="flex items-center gap-3 shrink-0">
+          {currentUser ? (
+            <div className="flex items-center gap-2 text-xs">
+              <span className="hidden sm:inline-flex items-center gap-1 text-emerald-700 font-medium" title="Đã kết nối cơ sở dữ liệu Firebase Cloud">
+                <CloudCheck className="w-4 h-4 text-emerald-600" />
+                <span className="font-mono text-[11px] truncate max-w-[120px]">{currentUser.email || 'Cloud'}</span>
+              </span>
+              <button
+                type="button"
+                onClick={onLogout}
+                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded transition-colors"
+                title="Đăng xuất khỏi Firebase"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={onLogin}
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
+              title="Đăng nhập tài khoản Google để lưu trữ tự động lên đám mây Firebase miễn phí"
+            >
+              <Cloud className="w-3.5 h-3.5 text-indigo-600" /> Đồng bộ Cloud
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onOpenCreate}

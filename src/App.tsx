@@ -8,6 +8,20 @@ import {
   getStoredAdvisorName,
   saveStoredAdvisorName,
 } from './utils/storage';
+import {
+  auth,
+  onAuthStateChanged,
+  loginWithGoogle,
+  logoutUser,
+  User,
+} from './firebase/config';
+import {
+  subscribeUserEvents,
+  saveEventToFirestore,
+  deleteEventFromFirestore,
+  saveClassDataToFirestore,
+  loadClassDataFromFirestore,
+} from './firebase/services';
 import { Header } from './components/Header';
 import { EventList } from './components/EventList';
 import { EventFormModal } from './components/EventFormModal';
@@ -22,6 +36,7 @@ export default function App() {
   const [events, setEvents] = useState<SummonEvent[]>([]);
   const [advisorName, setAdvisorName] = useState<string>('Cố vấn học tập lớp MTT64ĐH');
   const [currentTab, setCurrentTab] = useState<'events' | 'statistics'>('events');
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
 
   // Modals state
   const [isEventModalOpen, setIsEventModalOpen] = useState(false);
@@ -31,18 +46,116 @@ export default function App() {
   const [isDataModalOpen, setIsDataModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Load initial data from localStorage
+  // Load initial local data
   useEffect(() => {
     setStudents(getStoredStudents());
     setEvents(getStoredEvents());
     setAdvisorName(getStoredAdvisorName());
   }, []);
 
+  // Listen to Firebase Auth state
+  useEffect(() => {
+    const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
+      setCurrentUser(user);
+      if (user) {
+        showToast(`Đã kết nối Firebase Cloud (${user.email})`);
+
+        // Check if class data exists in cloud, if not initialize from local
+        try {
+          const cloudClass = await loadClassDataFromFirestore('MTT64DH', user.uid);
+          if (cloudClass && cloudClass.students && cloudClass.students.length > 0) {
+            setStudents(cloudClass.students);
+            saveStoredStudents(cloudClass.students);
+            if (cloudClass.advisorName) {
+              setAdvisorName(cloudClass.advisorName);
+              saveStoredAdvisorName(cloudClass.advisorName);
+            }
+          } else {
+            // First time login: seed current 37 students & advisor name to cloud
+            const currentLocalStudents = getStoredStudents();
+            const currentLocalAdvisor = getStoredAdvisorName();
+            await saveClassDataToFirestore(
+              'MTT64DH',
+              currentLocalAdvisor,
+              currentLocalStudents,
+              user.uid
+            );
+          }
+        } catch (err) {
+          console.error('Error syncing class data on auth change:', err);
+        }
+      }
+    });
+
+    return () => unsubscribeAuth();
+  }, []);
+
+  // Real-time Firestore subscription for Events when logged in
+  useEffect(() => {
+    if (!currentUser) return;
+
+    const unsubscribeEvents = subscribeUserEvents(
+      currentUser.uid,
+      async (cloudEvents) => {
+        if (cloudEvents.length > 0) {
+          setEvents(cloudEvents);
+          saveStoredEvents(cloudEvents);
+        } else {
+          // If cloud has 0 events yet, migrate existing local sample events to cloud
+          const localEvents = getStoredEvents();
+          if (localEvents.length > 0) {
+            for (const evt of localEvents) {
+              await saveEventToFirestore(evt, currentUser.uid);
+            }
+          }
+        }
+      },
+      (error) => {
+        console.error('Firestore subscription error:', error);
+      }
+    );
+
+    return () => {
+      if (unsubscribeEvents) unsubscribeEvents();
+    };
+  }, [currentUser]);
+
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => {
       setToastMessage(null);
     }, 3500);
+  };
+
+  const handleLogin = async () => {
+    try {
+      await loginWithGoogle();
+    } catch (err) {
+      console.error('Google Sign In Error:', err);
+      showToast('Đăng nhập Google thất bại hoặc đã bị đóng');
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await logoutUser();
+      showToast('Đã đăng xuất khỏi Firebase Cloud');
+    } catch (err) {
+      console.error('Logout error:', err);
+    }
+  };
+
+  const handleSyncToCloud = async () => {
+    if (!currentUser) {
+      await handleLogin();
+      return;
+    }
+    // Upload current local state to cloud
+    await saveClassDataToFirestore('MTT64DH', advisorName, students, currentUser.uid);
+    for (const evt of events) {
+      await saveEventToFirestore(evt, currentUser.uid);
+    }
+    showToast('Đã đồng bộ toàn bộ dữ liệu lên Firebase Firestore thành công!');
   };
 
   const studentsMap = useMemo(() => {
@@ -87,7 +200,7 @@ export default function App() {
   }, [students, events]);
 
   // Event handlers
-  const handleSaveEvent = (savedEvent: SummonEvent) => {
+  const handleSaveEvent = async (savedEvent: SummonEvent) => {
     const exists = events.some((e) => e.id === savedEvent.id);
     let updated: SummonEvent[];
     if (exists) {
@@ -100,33 +213,76 @@ export default function App() {
     setEvents(updated);
     saveStoredEvents(updated);
     setEditingEvent(null);
+
+    // Save to Firestore if signed in
+    if (currentUser) {
+      try {
+        await saveEventToFirestore(savedEvent, currentUser.uid);
+      } catch (err) {
+        console.error('Error saving event to Firestore:', err);
+      }
+    }
   };
 
-  const handleSaveAttendance = (reviewedEvent: SummonEvent) => {
+  const handleSaveAttendance = async (reviewedEvent: SummonEvent) => {
     const updated = events.map((e) => (e.id === reviewedEvent.id ? reviewedEvent : e));
     setEvents(updated);
     saveStoredEvents(updated);
     setReviewingEvent(null);
     showToast('Đã lưu kết quả soát điểm danh sự kiện!');
+
+    // Save to Firestore if signed in
+    if (currentUser) {
+      try {
+        await saveEventToFirestore(reviewedEvent, currentUser.uid);
+      } catch (err) {
+        console.error('Error saving attendance to Firestore:', err);
+      }
+    }
   };
 
-  const handleDeleteEvent = (id: string) => {
+  const handleDeleteEvent = async (id: string) => {
     const updated = events.filter((e) => e.id !== id);
     setEvents(updated);
     saveStoredEvents(updated);
     showToast('Đã xóa sự kiện.');
+
+    // Delete in Firestore if signed in
+    if (currentUser) {
+      try {
+        await deleteEventFromFirestore(id);
+      } catch (err) {
+        console.error('Error deleting event from Firestore:', err);
+      }
+    }
   };
 
-  const handleUpdateStudents = (updatedStudents: Student[]) => {
+  const handleUpdateStudents = async (updatedStudents: Student[]) => {
     setStudents(updatedStudents);
     saveStoredStudents(updatedStudents);
     showToast('Đã cập nhật danh sách sinh viên lớp MTT64ĐH.');
+
+    if (currentUser) {
+      try {
+        await saveClassDataToFirestore('MTT64DH', advisorName, updatedStudents, currentUser.uid);
+      } catch (err) {
+        console.error('Error saving students to Firestore:', err);
+      }
+    }
   };
 
-  const handleUpdateAdvisorName = (name: string) => {
+  const handleUpdateAdvisorName = async (name: string) => {
     setAdvisorName(name);
     saveStoredAdvisorName(name);
     showToast('Đã lưu tên Cố vấn học tập.');
+
+    if (currentUser) {
+      try {
+        await saveClassDataToFirestore('MTT64DH', name, students, currentUser.uid);
+      } catch (err) {
+        console.error('Error saving advisor name to Firestore:', err);
+      }
+    }
   };
 
   const handleReloadAllData = () => {
@@ -149,6 +305,9 @@ export default function App() {
         onOpenDirectory={() => setIsDirectoryOpen(true)}
         onOpenDataModal={() => setIsDataModalOpen(true)}
         studentCount={students.length}
+        currentUser={currentUser}
+        onLogin={handleLogin}
+        onLogout={handleLogout}
       />
 
       {/* Main Content Viewport */}
@@ -183,7 +342,7 @@ export default function App() {
           Hệ Thống Quản Lý Triệu Tập & Điểm Danh Sinh Viên · Nhóm: <strong>MTT64ĐH</strong> (37 Sinh Viên)
         </p>
         <p className="text-slate-400 mt-0.5">
-          Dành cho Cố vấn học tập · Hỗ trợ xuất Excel (.xlsx), soát điểm danh, thống kê và xuất báo cáo PDF chuẩn A4
+          Cố vấn học tập · Đã kết nối Google Firebase Cloud Firestore (Gói miễn phí) · Hỗ trợ xuất Excel, PDF
         </p>
       </footer>
 
@@ -235,6 +394,10 @@ export default function App() {
         advisorName={advisorName}
         onUpdateAdvisorName={handleUpdateAdvisorName}
         onReloadAllData={handleReloadAllData}
+        currentUser={currentUser}
+        onLogin={handleLogin}
+        onLogout={handleLogout}
+        onSyncToCloud={handleSyncToCloud}
       />
     </div>
   );

@@ -1,0 +1,64 @@
+{
+  "entities": {
+    "Student": {
+      "title": "Student",
+      "description": "Student in class MTT64DH",
+      "type": "object",
+      "properties": {
+        "stt": { "type": "number", "description": "Ordinal number 1..37" },
+        "studentCode": { "type": "string", "maxLength": 32, "pattern": "^[0-9]+$", "description": "Student ID code" },
+        "fullName": { "type": "string", "maxLength": 100, "description": "Full name" },
+        "className": { "type": "string", "maxLength": 32, "description": "Class name" },
+        "phone": { "type": "string", "maxLength": 20, "description": "Phone number" },
+        "notes": { "type": "string", "maxLength": 200, "description": "Advisor notes" }
+      },
+      "required": ["stt", "studentCode", "fullName", "className"]
+    },
+    "ClassData": {
+      "title": "ClassData",
+      "description": "Class management profile and roster",
+      "type": "object",
+      "properties": {
+        "className": { "type": "string", "maxLength": 32, "description": "Class name" },
+        "advisorName": { "type": "string", "maxLength": 100, "description": "Advisor full name" },
+        "students": { "type": "array", "description": "Array of class students" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Owner user UID" },
+        "updatedAt": { "type": "string", "maxLength": 64, "description": "Update timestamp" }
+      },
+      "required": ["className", "advisorName", "students", "ownerId", "updatedAt"]
+    },
+    "SummonEvent": {
+      "title": "SummonEvent",
+      "description": "A summon event for students",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Event ID" },
+        "title": { "type": "string", "maxLength": 200, "description": "Event title" },
+        "date": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "Date YYYY-MM-DD" },
+        "startTime": { "type": "string", "maxLength": 10, "description": "Start time HH:mm" },
+        "endTime": { "type": "string", "maxLength": 10, "description": "End time HH:mm" },
+        "location": { "type": "string", "maxLength": 200, "description": "Event location" },
+        "organizer": { "type": "string", "maxLength": 150, "description": "Organizing body" },
+        "dressCode": { "type": "string", "maxLength": 150, "description": "Dress code" },
+        "description": { "type": "string", "maxLength": 1000, "description": "Event notes" },
+        "advisorName": { "type": "string", "maxLength": 100, "description": "Advisor name" },
+        "status": { "type": "string", "enum": ["upcoming", "ongoing", "completed"], "description": "Status" },
+        "participants": { "type": "array", "description": "List of participant attendances" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Owner UID" },
+        "createdAt": { "type": "string", "maxLength": 64, "description": "Creation timestamp" },
+        "updatedAt": { "type": "string", "maxLength": 64, "description": "Update timestamp" }
+      },
+      "required": ["id", "title", "date", "startTime", "endTime", "location", "advisorName", "status", "participants", "ownerId", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/classes/{classId}": {
+      "schema": { "$ref": "#/entities/ClassData" },
+      "description": "Class configuration and roster"
+    },
+    "/events/{eventId}": {
+      "schema": { "$ref": "#/entities/SummonEvent" },
+      "description": "Summon events and participant attendance"
+    }
+  }
+}

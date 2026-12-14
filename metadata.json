@@ -1,0 +1,6 @@
+{
+  "name": "Hệ Thống Triệu Tập Sinh Viên MTT64ĐH",
+  "description": "Hệ thống quản lý sự kiện triệu tập sinh viên, phân công tham gia, xuất file Excel danh sách, điểm danh sau sự kiện và thống kê xuất báo cáo PDF cho Cố vấn học tập.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

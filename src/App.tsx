@@ -67,10 +67,8 @@ export default function App() {
   useEffect(() => {
     const unsubscribeEvents = subscribeAllEvents(
       (cloudEvents) => {
-        if (cloudEvents && cloudEvents.length > 0) {
-          setEvents(cloudEvents);
-          saveStoredEvents(cloudEvents);
-        }
+        setEvents(cloudEvents || []);
+        saveStoredEvents(cloudEvents || []);
       },
       (error) => {
         console.warn('Real-time events sync note:', error);
@@ -141,14 +139,8 @@ export default function App() {
     const user = await loginWithGoogle();
     const userIsAdmin = isUserAdmin(user.email);
     if (!userIsAdmin) {
-      showToast(`Tài khoản ${user.email} ở chế độ xem. Chỉ hoan101062@st.vimaru.edu.vn mới có toàn quyền.`);
+      showToast(`Tài khoản ${user.email} ở chế độ xem. Chỉ email ủy quyền mới có toàn quyền.`);
     }
-  };
-
-  const handleDirectAdminLogin = (email: string) => {
-    setAdminOverrideEmail(email);
-    sessionStorage.setItem('mtt64dh_admin_override', email);
-    showToast(`Đã xác thực quyền Cố vấn học tập (${email})!`);
   };
 
   const handleLogout = async () => {
@@ -425,7 +417,6 @@ export default function App() {
         isOpen={isLoginModalOpen}
         onClose={() => setIsLoginModalOpen(false)}
         onGoogleLogin={handleGoogleLogin}
-        onDirectAdminLogin={handleDirectAdminLogin}
         currentEmail={activeEmail}
         isAdmin={isAdmin}
       />

@@ -4,15 +4,24 @@ import {
   setDoc,
   deleteDoc,
   getDoc,
-  getDocs,
-  query,
-  where,
   onSnapshot,
   limit,
+  query,
 } from 'firebase/firestore';
 import { db } from './config';
 import { handleFirestoreError, OperationType } from './errors';
 import { SummonEvent, Student } from '../types';
+
+export const AUTHORIZED_ADMIN_EMAILS = [
+  'hoan101062@st.vimaru.edu.vn',
+  'trungkienkdt@gmail.com',
+];
+
+export function isUserAdmin(email?: string | null): boolean {
+  if (!email) return false;
+  const normalized = email.trim().toLowerCase();
+  return AUTHORIZED_ADMIN_EMAILS.some((admin) => admin.toLowerCase() === normalized);
+}
 
 export interface ClassDocData {
   className: string;
@@ -22,18 +31,16 @@ export interface ClassDocData {
   updatedAt: string;
 }
 
-export function subscribeUserEvents(
-  uid: string,
+/**
+ * Real-time listener for events (Public read - students and guests can view)
+ */
+export function subscribeAllEvents(
   onData: (events: SummonEvent[]) => void,
   onError?: (err: unknown) => void
 ) {
   const path = 'events';
   try {
-    const q = query(
-      collection(db, path),
-      where('ownerId', '==', uid),
-      limit(100)
-    );
+    const q = query(collection(db, path), limit(100));
 
     return onSnapshot(
       q,
@@ -42,17 +49,16 @@ export function subscribeUserEvents(
         snapshot.forEach((docSnap) => {
           events.push(docSnap.data() as SummonEvent);
         });
-        // Sort newest first
         events.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
         onData(events);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, path);
+        console.warn('Firestore read note (offline or permission):', error);
         onError?.(error);
       }
     );
   } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, path);
+    console.warn('Error creating query for events:', error);
   }
 }
 
@@ -101,20 +107,17 @@ export async function saveClassDataToFirestore(
 }
 
 export async function loadClassDataFromFirestore(
-  className: string,
-  uid: string
+  className: string
 ): Promise<ClassDocData | null> {
   const path = `classes/${className}`;
   try {
     const snap = await getDoc(doc(db, 'classes', className));
     if (snap.exists()) {
-      const data = snap.data() as ClassDocData;
-      if (data.ownerId === uid) {
-        return data;
-      }
+      return snap.data() as ClassDocData;
     }
     return null;
   } catch (error) {
-    handleFirestoreError(error, OperationType.GET, path);
+    console.warn('Error reading class data from Firestore:', error);
+    return null;
   }
 }

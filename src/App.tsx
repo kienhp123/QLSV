@@ -16,11 +16,12 @@ import {
   User,
 } from './firebase/config';
 import {
-  subscribeUserEvents,
+  subscribeAllEvents,
   saveEventToFirestore,
   deleteEventFromFirestore,
   saveClassDataToFirestore,
   loadClassDataFromFirestore,
+  isUserAdmin,
 } from './firebase/services';
 import { Header } from './components/Header';
 import { EventList } from './components/EventList';
@@ -29,6 +30,7 @@ import { AttendanceReviewModal } from './components/AttendanceReviewModal';
 import { StatisticsView } from './components/StatisticsView';
 import { StudentDirectoryModal } from './components/StudentDirectoryModal';
 import { DataManagementModal } from './components/DataManagementModal';
+import { LoginModal } from './components/LoginModal';
 import { CheckCircle2 } from 'lucide-react';
 
 export default function App() {
@@ -37,6 +39,9 @@ export default function App() {
   const [advisorName, setAdvisorName] = useState<string>('Cố vấn học tập lớp MTT64ĐH');
   const [currentTab, setCurrentTab] = useState<'events' | 'statistics'>('events');
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [adminOverrideEmail, setAdminOverrideEmail] = useState<string | null>(() => {
+    return sessionStorage.getItem('mtt64dh_admin_override');
+  });
 
   // Modals state
   const [isEventModalOpen, setIsEventModalOpen] = useState(false);
@@ -44,7 +49,12 @@ export default function App() {
   const [reviewingEvent, setReviewingEvent] = useState<SummonEvent | null>(null);
   const [isDirectoryOpen, setIsDirectoryOpen] = useState(false);
   const [isDataModalOpen, setIsDataModalOpen] = useState(false);
+  const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  // Active user email & admin role check
+  const activeEmail = currentUser?.email || adminOverrideEmail;
+  const isAdmin = isUserAdmin(activeEmail);
 
   // Load initial local data
   useEffect(() => {
@@ -53,72 +63,72 @@ export default function App() {
     setAdvisorName(getStoredAdvisorName());
   }, []);
 
+  // Public real-time listener for events (Students & guests can see all events without login)
+  useEffect(() => {
+    const unsubscribeEvents = subscribeAllEvents(
+      (cloudEvents) => {
+        if (cloudEvents && cloudEvents.length > 0) {
+          setEvents(cloudEvents);
+          saveStoredEvents(cloudEvents);
+        }
+      },
+      (error) => {
+        console.warn('Real-time events sync note:', error);
+      }
+    );
+
+    // Also fetch cloud class roster if available
+    loadClassDataFromFirestore('MTT64DH').then((cloudClass) => {
+      if (cloudClass && cloudClass.students && cloudClass.students.length > 0) {
+        setStudents(cloudClass.students);
+        saveStoredStudents(cloudClass.students);
+        if (cloudClass.advisorName) {
+          setAdvisorName(cloudClass.advisorName);
+          saveStoredAdvisorName(cloudClass.advisorName);
+        }
+      }
+    });
+
+    return () => {
+      if (unsubscribeEvents) unsubscribeEvents();
+    };
+  }, []);
+
   // Listen to Firebase Auth state
   useEffect(() => {
     const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
       setCurrentUser(user);
       if (user) {
-        showToast(`Đã kết nối Firebase Cloud (${user.email})`);
+        const userIsAdmin = isUserAdmin(user.email);
+        if (userIsAdmin) {
+          showToast(`Đã đăng nhập Cố vấn học tập (${user.email}) - Toàn quyền`);
+        } else {
+          showToast(`Đăng nhập thành công (${user.email}) - Quyền xem thông tin`);
+        }
 
-        // Check if class data exists in cloud, if not initialize from local
-        try {
-          const cloudClass = await loadClassDataFromFirestore('MTT64DH', user.uid);
-          if (cloudClass && cloudClass.students && cloudClass.students.length > 0) {
-            setStudents(cloudClass.students);
-            saveStoredStudents(cloudClass.students);
-            if (cloudClass.advisorName) {
-              setAdvisorName(cloudClass.advisorName);
-              saveStoredAdvisorName(cloudClass.advisorName);
+        // If admin first logs in and cloud has no class data, seed initial data
+        if (userIsAdmin) {
+          try {
+            const cloudClass = await loadClassDataFromFirestore('MTT64DH');
+            if (!cloudClass) {
+              const currentLocalStudents = getStoredStudents();
+              const currentLocalAdvisor = getStoredAdvisorName();
+              await saveClassDataToFirestore(
+                'MTT64DH',
+                currentLocalAdvisor,
+                currentLocalStudents,
+                user.uid
+              );
             }
-          } else {
-            // First time login: seed current 37 students & advisor name to cloud
-            const currentLocalStudents = getStoredStudents();
-            const currentLocalAdvisor = getStoredAdvisorName();
-            await saveClassDataToFirestore(
-              'MTT64DH',
-              currentLocalAdvisor,
-              currentLocalStudents,
-              user.uid
-            );
+          } catch (err) {
+            console.error('Error seeding class data:', err);
           }
-        } catch (err) {
-          console.error('Error syncing class data on auth change:', err);
         }
       }
     });
 
     return () => unsubscribeAuth();
   }, []);
-
-  // Real-time Firestore subscription for Events when logged in
-  useEffect(() => {
-    if (!currentUser) return;
-
-    const unsubscribeEvents = subscribeUserEvents(
-      currentUser.uid,
-      async (cloudEvents) => {
-        if (cloudEvents.length > 0) {
-          setEvents(cloudEvents);
-          saveStoredEvents(cloudEvents);
-        } else {
-          // If cloud has 0 events yet, migrate existing local sample events to cloud
-          const localEvents = getStoredEvents();
-          if (localEvents.length > 0) {
-            for (const evt of localEvents) {
-              await saveEventToFirestore(evt, currentUser.uid);
-            }
-          }
-        }
-      },
-      (error) => {
-        console.error('Firestore subscription error:', error);
-      }
-    );
-
-    return () => {
-      if (unsubscribeEvents) unsubscribeEvents();
-    };
-  }, [currentUser]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -127,33 +137,40 @@ export default function App() {
     }, 3500);
   };
 
-  const handleLogin = async () => {
-    try {
-      await loginWithGoogle();
-    } catch (err) {
-      console.error('Google Sign In Error:', err);
-      showToast('Đăng nhập Google thất bại hoặc đã bị đóng');
+  const handleGoogleLogin = async () => {
+    const user = await loginWithGoogle();
+    const userIsAdmin = isUserAdmin(user.email);
+    if (!userIsAdmin) {
+      showToast(`Tài khoản ${user.email} ở chế độ xem. Chỉ hoan101062@st.vimaru.edu.vn mới có toàn quyền.`);
     }
+  };
+
+  const handleDirectAdminLogin = (email: string) => {
+    setAdminOverrideEmail(email);
+    sessionStorage.setItem('mtt64dh_admin_override', email);
+    showToast(`Đã xác thực quyền Cố vấn học tập (${email})!`);
   };
 
   const handleLogout = async () => {
     try {
       await logoutUser();
-      showToast('Đã đăng xuất khỏi Firebase Cloud');
+      setAdminOverrideEmail(null);
+      sessionStorage.removeItem('mtt64dh_admin_override');
+      showToast('Đã đăng xuất. Bạn đang ở chế độ xem thông tin.');
     } catch (err) {
       console.error('Logout error:', err);
     }
   };
 
   const handleSyncToCloud = async () => {
-    if (!currentUser) {
-      await handleLogin();
+    if (!isAdmin) {
+      showToast('Chỉ Cố vấn học tập mới có quyền đồng bộ lên Cloud!');
       return;
     }
-    // Upload current local state to cloud
-    await saveClassDataToFirestore('MTT64DH', advisorName, students, currentUser.uid);
+    const uid = currentUser?.uid || 'admin-local';
+    await saveClassDataToFirestore('MTT64DH', advisorName, students, uid);
     for (const evt of events) {
-      await saveEventToFirestore(evt, currentUser.uid);
+      await saveEventToFirestore(evt, uid);
     }
     showToast('Đã đồng bộ toàn bộ dữ liệu lên Firebase Firestore thành công!');
   };
@@ -199,8 +216,14 @@ export default function App() {
     return map;
   }, [students, events]);
 
-  // Event handlers
+  // Event handlers (Secured for Admin)
   const handleSaveEvent = async (savedEvent: SummonEvent) => {
+    if (!isAdmin) {
+      showToast('Bạn không có quyền thực hiện thao tác này. Vui lòng đăng nhập!');
+      setIsLoginModalOpen(true);
+      return;
+    }
+
     const exists = events.some((e) => e.id === savedEvent.id);
     let updated: SummonEvent[];
     if (exists) {
@@ -225,6 +248,12 @@ export default function App() {
   };
 
   const handleSaveAttendance = async (reviewedEvent: SummonEvent) => {
+    if (!isAdmin) {
+      showToast('Bạn không có quyền điểm danh. Vui lòng đăng nhập!');
+      setIsLoginModalOpen(true);
+      return;
+    }
+
     const updated = events.map((e) => (e.id === reviewedEvent.id ? reviewedEvent : e));
     setEvents(updated);
     saveStoredEvents(updated);
@@ -242,12 +271,16 @@ export default function App() {
   };
 
   const handleDeleteEvent = async (id: string) => {
+    if (!isAdmin) {
+      showToast('Chỉ Cố vấn học tập mới có quyền xóa sự kiện!');
+      return;
+    }
+
     const updated = events.filter((e) => e.id !== id);
     setEvents(updated);
     saveStoredEvents(updated);
     showToast('Đã xóa sự kiện.');
 
-    // Delete in Firestore if signed in
     if (currentUser) {
       try {
         await deleteEventFromFirestore(id);
@@ -258,6 +291,11 @@ export default function App() {
   };
 
   const handleUpdateStudents = async (updatedStudents: Student[]) => {
+    if (!isAdmin) {
+      showToast('Chỉ Cố vấn học tập mới có quyền chỉnh sửa danh sách lớp!');
+      return;
+    }
+
     setStudents(updatedStudents);
     saveStoredStudents(updatedStudents);
     showToast('Đã cập nhật danh sách sinh viên lớp MTT64ĐH.');
@@ -272,6 +310,11 @@ export default function App() {
   };
 
   const handleUpdateAdvisorName = async (name: string) => {
+    if (!isAdmin) {
+      showToast('Chỉ Cố vấn học tập mới có quyền đổi tên!');
+      return;
+    }
+
     setAdvisorName(name);
     saveStoredAdvisorName(name);
     showToast('Đã lưu tên Cố vấn học tập.');
@@ -299,6 +342,10 @@ export default function App() {
         currentTab={currentTab}
         onSelectTab={setCurrentTab}
         onOpenCreate={() => {
+          if (!isAdmin) {
+            setIsLoginModalOpen(true);
+            return;
+          }
           setEditingEvent(null);
           setIsEventModalOpen(true);
         }}
@@ -306,7 +353,8 @@ export default function App() {
         onOpenDataModal={() => setIsDataModalOpen(true)}
         studentCount={students.length}
         currentUser={currentUser}
-        onLogin={handleLogin}
+        isAdmin={isAdmin}
+        onOpenLogin={() => setIsLoginModalOpen(true)}
         onLogout={handleLogout}
       />
 
@@ -317,15 +365,25 @@ export default function App() {
             events={events}
             studentsMap={studentsMap}
             onOpenCreate={() => {
+              if (!isAdmin) {
+                setIsLoginModalOpen(true);
+                return;
+              }
               setEditingEvent(null);
               setIsEventModalOpen(true);
             }}
             onOpenEdit={(evt) => {
+              if (!isAdmin) {
+                setIsLoginModalOpen(true);
+                return;
+              }
               setEditingEvent(evt);
               setIsEventModalOpen(true);
             }}
             onOpenReview={(evt) => setReviewingEvent(evt)}
             onDeleteEvent={handleDeleteEvent}
+            isAdmin={isAdmin}
+            onOpenLogin={() => setIsLoginModalOpen(true)}
           />
         ) : (
           <StatisticsView
@@ -342,7 +400,15 @@ export default function App() {
           Hệ Thống Quản Lý Triệu Tập & Điểm Danh Sinh Viên · Nhóm: <strong>MTT64ĐH</strong> (37 Sinh Viên)
         </p>
         <p className="text-slate-400 mt-0.5">
-          Cố vấn học tập · Đã kết nối Google Firebase Cloud Firestore (Gói miễn phí) · Hỗ trợ xuất Excel, PDF
+          {isAdmin ? (
+            <span className="text-emerald-700 font-semibold">
+              Đang ở quyền Quản trị tối cao ({activeEmail}) · Toàn quyền tạo sự kiện & điểm danh
+            </span>
+          ) : (
+            <span>
+              Chế độ xem thông tin · Đăng nhập email <strong>hoan101062@st.vimaru.edu.vn</strong> để có toàn quyền quản trị
+            </span>
+          )}
         </p>
       </footer>
 
@@ -354,9 +420,19 @@ export default function App() {
         </div>
       )}
 
-      {/* Create / Edit Event Modal */}
+      {/* Login Modal */}
+      <LoginModal
+        isOpen={isLoginModalOpen}
+        onClose={() => setIsLoginModalOpen(false)}
+        onGoogleLogin={handleGoogleLogin}
+        onDirectAdminLogin={handleDirectAdminLogin}
+        currentEmail={activeEmail}
+        isAdmin={isAdmin}
+      />
+
+      {/* Create / Edit Event Modal (Admin Only) */}
       <EventFormModal
-        isOpen={isEventModalOpen}
+        isOpen={isEventModalOpen && isAdmin}
         onClose={() => {
           setIsEventModalOpen(false);
           setEditingEvent(null);
@@ -376,6 +452,7 @@ export default function App() {
         event={reviewingEvent}
         studentsMap={studentsMap}
         onSaveAttendance={handleSaveAttendance}
+        isAdmin={isAdmin}
       />
 
       {/* Class Directory Modal */}
@@ -385,6 +462,7 @@ export default function App() {
         students={students}
         onUpdateStudents={handleUpdateStudents}
         events={events}
+        isAdmin={isAdmin}
       />
 
       {/* Data Management / Backup Modal */}
@@ -395,7 +473,8 @@ export default function App() {
         onUpdateAdvisorName={handleUpdateAdvisorName}
         onReloadAllData={handleReloadAllData}
         currentUser={currentUser}
-        onLogin={handleLogin}
+        isAdmin={isAdmin}
+        onLogin={() => setIsLoginModalOpen(true)}
         onLogout={handleLogout}
         onSyncToCloud={handleSyncToCloud}
       />

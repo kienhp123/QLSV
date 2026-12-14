@@ -9,6 +9,7 @@ interface Props {
   students: Student[];
   onUpdateStudents: (updated: Student[]) => void;
   events: SummonEvent[];
+  isAdmin: boolean;
 }
 
 export const StudentDirectoryModal: React.FC<Props> = ({
@@ -17,6 +18,7 @@ export const StudentDirectoryModal: React.FC<Props> = ({
   students,
   onUpdateStudents,
   events,
+  isAdmin,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
@@ -105,13 +107,15 @@ export const StudentDirectoryModal: React.FC<Props> = ({
             />
           </div>
 
-          <button
-            type="button"
-            onClick={() => setIsAddingNew(true)}
-            className="px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg flex items-center gap-1.5 shadow-xs transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5" /> Thêm sinh viên
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setIsAddingNew(true)}
+              className="px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg flex items-center gap-1.5 shadow-xs transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" /> Thêm sinh viên
+            </button>
+          )}
         </div>
 
         {/* Add New Student Form (Collapsible) */}
@@ -264,13 +268,15 @@ export const StudentDirectoryModal: React.FC<Props> = ({
                       >
                         <History className="w-3 h-3" /> Lịch sử
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditingStudent(s)}
-                        className="px-2 py-1 text-[11px] text-slate-700 bg-slate-100 hover:bg-slate-200 rounded font-medium"
-                      >
-                        Sửa
-                      </button>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => setEditingStudent(s)}
+                          className="px-2 py-1 text-[11px] text-slate-700 bg-slate-100 hover:bg-slate-200 rounded font-medium"
+                        >
+                          Sửa
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>

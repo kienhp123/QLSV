@@ -9,6 +9,7 @@ interface Props {
   event: SummonEvent | null;
   studentsMap: Map<string, Student>;
   onSaveAttendance: (updatedEvent: SummonEvent) => void;
+  isAdmin: boolean;
 }
 
 export const AttendanceReviewModal: React.FC<Props> = ({
@@ -17,6 +18,7 @@ export const AttendanceReviewModal: React.FC<Props> = ({
   event,
   studentsMap,
   onSaveAttendance,
+  isAdmin,
 }) => {
   const [participants, setParticipants] = useState<EventParticipant[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -91,11 +93,21 @@ export const AttendanceReviewModal: React.FC<Props> = ({
         <div className="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-start justify-between">
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded">
-                Soát Lại Điểm Danh Sau Sự Kiện
+              <span className={`text-xs font-semibold uppercase tracking-wider px-2 py-0.5 rounded border ${
+                isAdmin
+                  ? 'text-indigo-700 bg-indigo-50 border-indigo-200'
+                  : 'text-slate-600 bg-slate-100 border-slate-200'
+              }`}>
+                {isAdmin ? 'Soát Lại Điểm Danh Sau Sự Kiện' : 'Xem Danh Sách & Kết Quả Điểm Danh'}
               </span>
               <span className="text-xs text-slate-400">·</span>
               <span className="text-xs font-mono text-slate-600">Lớp MTT64ĐH</span>
+              {!isAdmin && (
+                <>
+                  <span className="text-xs text-slate-400">·</span>
+                  <span className="text-[11px] text-amber-700 font-medium">Chế độ xem (Chỉ đọc)</span>
+                </>
+              )}
             </div>
             <h2 className="text-base font-bold text-slate-900 mt-1">{event.title}</h2>
             <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 mt-1">
@@ -146,21 +158,29 @@ export const AttendanceReviewModal: React.FC<Props> = ({
         {/* Action & Filter Toolbar */}
         <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-white">
           <div className="flex items-center gap-2 flex-wrap">
-            <button
-              type="button"
-              onClick={() => markAllAs('present')}
-              className="text-xs font-semibold px-3 py-1.5 bg-emerald-50 text-emerald-700 border border-emerald-300 rounded-lg hover:bg-emerald-100 flex items-center gap-1"
-            >
-              <CheckCheck className="w-3.5 h-3.5" /> Đánh dấu tất cả có mặt
-            </button>
+            {isAdmin ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => markAllAs('present')}
+                  className="text-xs font-semibold px-3 py-1.5 bg-emerald-50 text-emerald-700 border border-emerald-300 rounded-lg hover:bg-emerald-100 flex items-center gap-1"
+                >
+                  <CheckCheck className="w-3.5 h-3.5" /> Đánh dấu tất cả có mặt
+                </button>
 
-            <button
-              type="button"
-              onClick={() => markAllAs('absent_unexcused')}
-              className="text-xs font-medium px-2.5 py-1.5 text-slate-600 hover:text-slate-900 border border-slate-200 rounded-lg hover:bg-slate-50"
-            >
-              Đặt lại tất cả vắng
-            </button>
+                <button
+                  type="button"
+                  onClick={() => markAllAs('absent_unexcused')}
+                  className="text-xs font-medium px-2.5 py-1.5 text-slate-600 hover:text-slate-900 border border-slate-200 rounded-lg hover:bg-slate-50"
+                >
+                  Đặt lại tất cả vắng
+                </button>
+              </>
+            ) : (
+              <span className="text-xs text-slate-500 italic">
+                Chế độ chỉ xem · Đăng nhập email hoan101062@st.vimaru.edu.vn để điểm danh
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
@@ -251,61 +271,95 @@ export const AttendanceReviewModal: React.FC<Props> = ({
                       <td className="py-2.5 px-3 font-mono font-medium text-slate-700">{p.studentCode}</td>
                       <td className="py-2.5 px-3 font-semibold text-slate-900">{fullName}</td>
                       <td className="py-2.5 px-3">
-                        <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-100 gap-0.5">
-                          <button
-                            type="button"
-                            onClick={() => handleStatusChange(p.studentCode, 'present')}
-                            className={`px-2 py-1 rounded text-xs font-medium transition-colors ${
-                              p.status === 'present'
-                                ? 'bg-emerald-600 text-white shadow-xs'
-                                : 'text-slate-600 hover:text-slate-900'
-                            }`}
-                          >
-                            Có mặt
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleStatusChange(p.studentCode, 'late')}
-                            className={`px-2 py-1 rounded text-xs font-medium transition-colors ${
-                              p.status === 'late'
-                                ? 'bg-orange-500 text-white shadow-xs'
-                                : 'text-slate-600 hover:text-slate-900'
-                            }`}
-                          >
-                            Muộn
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleStatusChange(p.studentCode, 'absent_excused')}
-                            className={`px-2 py-1 rounded text-xs font-medium transition-colors ${
-                              p.status === 'absent_excused'
-                                ? 'bg-amber-600 text-white shadow-xs'
-                                : 'text-slate-600 hover:text-slate-900'
-                            }`}
-                          >
-                            Có phép
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleStatusChange(p.studentCode, 'absent_unexcused')}
-                            className={`px-2 py-1 rounded text-xs font-medium transition-colors ${
-                              p.status === 'absent_unexcused'
-                                ? 'bg-rose-600 text-white shadow-xs'
-                                : 'text-slate-600 hover:text-slate-900'
-                            }`}
-                          >
-                            K.phép
-                          </button>
-                        </div>
+                        {isAdmin ? (
+                          <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-100 gap-0.5">
+                            <button
+                              type="button"
+                              onClick={() => handleStatusChange(p.studentCode, 'present')}
+                              className={`px-2 py-1 rounded text-xs font-medium transition-colors ${
+                                p.status === 'present'
+                                  ? 'bg-emerald-600 text-white shadow-xs'
+                                  : 'text-slate-600 hover:text-slate-900'
+                              }`}
+                            >
+                              Có mặt
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleStatusChange(p.studentCode, 'late')}
+                              className={`px-2 py-1 rounded text-xs font-medium transition-colors ${
+                                p.status === 'late'
+                                  ? 'bg-orange-500 text-white shadow-xs'
+                                  : 'text-slate-600 hover:text-slate-900'
+                              }`}
+                            >
+                              Muộn
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleStatusChange(p.studentCode, 'absent_excused')}
+                              className={`px-2 py-1 rounded text-xs font-medium transition-colors ${
+                                p.status === 'absent_excused'
+                                  ? 'bg-amber-600 text-white shadow-xs'
+                                  : 'text-slate-600 hover:text-slate-900'
+                              }`}
+                            >
+                              Có phép
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleStatusChange(p.studentCode, 'absent_unexcused')}
+                              className={`px-2 py-1 rounded text-xs font-medium transition-colors ${
+                                p.status === 'absent_unexcused'
+                                  ? 'bg-rose-600 text-white shadow-xs'
+                                  : 'text-slate-600 hover:text-slate-900'
+                              }`}
+                            >
+                              K.phép
+                            </button>
+                          </div>
+                        ) : (
+                          <div>
+                            {p.status === 'present' && (
+                              <span className="text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded font-semibold">
+                                Có mặt
+                              </span>
+                            )}
+                            {p.status === 'late' && (
+                              <span className="text-orange-700 bg-orange-50 border border-orange-200 px-2 py-0.5 rounded font-semibold">
+                                Đi muộn
+                              </span>
+                            )}
+                            {p.status === 'absent_excused' && (
+                              <span className="text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded font-semibold">
+                                Vắng có phép
+                              </span>
+                            )}
+                            {p.status === 'absent_unexcused' && (
+                              <span className="text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded font-semibold">
+                                Vắng không phép
+                              </span>
+                            )}
+                            {p.status === 'pending' && (
+                              <span className="text-slate-500 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded">
+                                Chưa điểm danh
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </td>
                       <td className="py-2.5 px-3">
-                        <input
-                          type="text"
-                          value={p.notes || ''}
-                          onChange={(e) => handleNotesChange(p.studentCode, e.target.value)}
-                          placeholder="Nhập lý do vắng, ghi chú..."
-                          className="w-full px-2 py-1 text-xs border border-slate-200 rounded focus:outline-none focus:border-indigo-600 bg-white"
-                        />
+                        {isAdmin ? (
+                          <input
+                            type="text"
+                            value={p.notes || ''}
+                            onChange={(e) => handleNotesChange(p.studentCode, e.target.value)}
+                            placeholder="Nhập lý do vắng, ghi chú..."
+                            className="w-full px-2 py-1 text-xs border border-slate-200 rounded focus:outline-none focus:border-indigo-600 bg-white"
+                          />
+                        ) : (
+                          <span className="text-slate-600">{p.notes || '—'}</span>
+                        )}
                       </td>
                     </tr>
                   );
@@ -345,14 +399,16 @@ export const AttendanceReviewModal: React.FC<Props> = ({
             >
               Đóng
             </button>
-            <button
-              type="button"
-              onClick={handleSave}
-              className="px-5 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-sm flex items-center gap-1.5 transition-colors"
-            >
-              <Save className="w-4 h-4" />
-              Lưu Kết Quả Điểm Danh
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={handleSave}
+                className="px-5 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-sm flex items-center gap-1.5 transition-colors"
+              >
+                <Save className="w-4 h-4" />
+                Lưu Kết Quả Điểm Danh
+              </button>
+            )}
           </div>
         </div>
       </div>
